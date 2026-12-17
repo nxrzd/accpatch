@@ -8,13 +8,13 @@ function Test-Admin {
 }
 
 if (-not (Test-Admin)) {
-    Write-Host "Requesting administrator privileges..."
+    Write-Host "Requesting administrator privileges..." -ForegroundColor Yellow
     try {
         Start-Process -FilePath "powershell.exe" `
             -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`"" `
             -Verb RunAs
     } catch {
-        Write-Host "[ ERROR ] UAC prompt was denied or failed."
+        Write-Host "[ ERROR ] UAC prompt was denied or failed." -ForegroundColor Red
         Read-Host "Press Enter to exit"
     }
     exit
@@ -25,8 +25,18 @@ if (-not (Test-Admin)) {
 # ================================
 $Host.UI.RawUI.WindowTitle = "Appx Trusted Apps Policy Helper (Admin)"
 $Host.UI.RawUI.BackgroundColor = "Black"
-$Host.UI.RawUI.ForegroundColor = "Green"
+$Host.UI.RawUI.ForegroundColor = "Gray"
 Clear-Host
+
+# Colour palette (kept in one place so the look is easy to tweak)
+$Theme = @{
+    Accent  = "Cyan"
+    Muted   = "DarkGray"
+    Text    = "Gray"
+    Good    = "Green"
+    Bad     = "Red"
+    Warn    = "Yellow"
+}
 
 # ================================
 # ASCII Art Header
@@ -59,17 +69,66 @@ function Log($msg) {
 Log "Script started (running as Administrator)."
 
 # ================================
+# Registry State Helper
+# ================================
+# Returns the live state of the managed registry value.
+function Get-PolicyState {
+    $state = [pscustomobject]@{
+        PathExists = $false
+        Exists     = $false
+        Value      = $null
+    }
+
+    if (Test-Path $RegPath) {
+        $state.PathExists = $true
+        $prop = Get-ItemProperty -Path $RegPath -Name $ValueName -ErrorAction SilentlyContinue
+        if ($null -ne $prop) {
+            $state.Exists = $true
+            $state.Value  = $prop.$ValueName
+        }
+    }
+
+    return $state
+}
+
+# Short one-line description + colour for a state object.
+function Format-PolicyState($state) {
+    if (-not $state.PathExists) {
+        return @{ Label = "DISABLED"; Detail = "registry key not present"; Color = $Theme.Bad }
+    }
+    if (-not $state.Exists) {
+        return @{ Label = "DISABLED"; Detail = "$ValueName not set"; Color = $Theme.Bad }
+    }
+    return @{ Label = "ENABLED"; Detail = "$ValueName = $($state.Value)"; Color = $Theme.Good }
+}
+
+# ================================
 # Capture Initial State (Undo)
 # ================================
-$InitialExists = $false
-$InitialValue = $null
+$InitialState  = Get-PolicyState
+$InitialExists = $InitialState.Exists
+$InitialValue  = $InitialState.Value
 
-if (Test-Path $RegPath) {
-    $prop = Get-ItemProperty -Path $RegPath -Name $ValueName -ErrorAction SilentlyContinue
-    if ($null -ne $prop) {
-        $InitialExists = $true
-        $InitialValue = $prop.$ValueName
-    }
+$initialText = Format-PolicyState $InitialState
+Log "Initial state at launch: $($initialText.Label) ($($initialText.Detail))."
+
+# ================================
+# Drawing Helpers
+# ================================
+function Get-ConsoleWidth {
+    $w = $Host.UI.RawUI.WindowSize.Width
+    if (-not $w -or $w -lt 40) { $w = 80 }
+    return $w
+}
+
+function Write-Centered([string]$text, [string]$color = $Theme.Text) {
+    $width = Get-ConsoleWidth
+    $pad = [math]::Max(0, [math]::Floor(($width - $text.Length) / 2))
+    Write-Host (" " * $pad + $text) -ForegroundColor $color
+}
+
+function Write-Rule([string]$char = "-") {
+    Write-Host ($char * (Get-ConsoleWidth)) -ForegroundColor $Theme.Muted
 }
 
 # ================================
@@ -78,69 +137,61 @@ if (Test-Path $RegPath) {
 function Draw-Header {
     Clear-Host
 
-    $width = $Host.UI.RawUI.WindowSize.Width
-    $lines = $ascii -split "`n"
+    $width = Get-ConsoleWidth
+    $lines = $ascii -split "`r?`n"
 
+    Write-Host ""
     foreach ($line in $lines) {
-        if ($line.Trim().Length -eq 0) {
-            Write-Host ""
-            continue
-        }
+        if ($line.Trim().Length -eq 0) { continue }
 
         if ($line.Length -lt $width) {
             $padding = [math]::Floor(($width - $line.Length) / 2)
-            Write-Host (" " * $padding + $line)
+            Write-Host (" " * $padding + $line) -ForegroundColor $Theme.Accent
         }
         else {
-            Write-Host $line
+            Write-Host $line -ForegroundColor $Theme.Accent
         }
     }
-
-    Write-Host ("-" * $width)
-
-    $title = "Appx Trusted Apps Policy Helper"
-    $author = "A tool by Noah Richardson"
-    $copyright = "This tool is licensed under GPL."
-    $status = "Status: RUNNING AS ADMINISTRATOR"
-
-    foreach ($text in @($title, $author, "GitHub URL: ...")) {
-        $pad = [math]::Floor(($width - $text.Length) / 2)
-        Write-Host (" " * $pad + $text)
-    }
-
-    Write-Host ("-" * $width)
-
-    $padStatus = [math]::Floor(($width - $status.Length) / 2)
-    Write-Host (" " * $padStatus + $status)
-
-    Write-Host ("-" * $width)
     Write-Host ""
+
+    Write-Rule "="
+    Write-Centered "Appx Trusted Apps Policy Helper" "White"
+    Write-Centered "A tool by Noah Richardson  |  GPL licensed" $Theme.Muted
+    Write-Centered "https://github.com/nxrzd/accpatch" $Theme.Muted
+    Write-Rule "="
 }
 
 # ================================
 # Status Display
 # ================================
-function Show-Status {
-    Write-Host "Current Policy Status:"
+function Write-StatusLine([string]$label, $info) {
+    Write-Host ("  {0,-12}" -f $label) -NoNewline -ForegroundColor $Theme.Muted
+    Write-Host ("[ {0,-8} ]" -f $info.Label) -NoNewline -ForegroundColor $info.Color
+    Write-Host ("  " + $info.Detail) -ForegroundColor $Theme.Text
+}
 
-    if (-not (Test-Path $RegPath)) {
-        Write-Host "  [DISABLED] Registry path does not exist."
-        Log "Status: Path missing."
-    }
-    else {
-        $val = Get-ItemProperty -Path $RegPath -Name $ValueName -ErrorAction SilentlyContinue
-        if ($null -eq $val) {
-            Write-Host "  [DISABLED] $ValueName is not set."
-            Log "Status: Value missing."
-        }
-        else {
-            Write-Host "  [ENABLED] $ValueName = $($val.$ValueName)"
-            Log "Status: Enabled ($($val.$ValueName))."
-        }
-    }
+function Show-Status {
+    $current = Format-PolicyState (Get-PolicyState)
 
     Write-Host ""
+    Write-Host "  Registry    " -NoNewline -ForegroundColor $Theme.Muted
+    Write-Host "$RegPath\$ValueName" -ForegroundColor $Theme.Text
+    Write-StatusLine "Current" $current
+    Write-StatusLine "At launch" $initialText
+    Write-Host "  Session     " -NoNewline -ForegroundColor $Theme.Muted
+    Write-Host "Administrator" -ForegroundColor $Theme.Good
+    Write-Host ""
+    Write-Rule "-"
+
+    Log "Status: $($current.Label) ($($current.Detail))."
 }
+
+# ================================
+# Result Messages
+# ================================
+function Write-Ok($msg)    { Write-Host "  [ OK ]    $msg" -ForegroundColor $Theme.Good }
+function Write-Info($msg)  { Write-Host "  [ INFO ]  $msg" -ForegroundColor $Theme.Warn }
+function Write-Err($msg)   { Write-Host "  [ ERROR ] $msg" -ForegroundColor $Theme.Bad }
 
 # ================================
 # Policy Functions
@@ -152,24 +203,24 @@ function Enable-Policy {
     }
 
     New-ItemProperty -Path $RegPath -Name $ValueName -Value $ValueData -PropertyType $ValueType -Force | Out-Null
-    Write-Host "[ OK ] Policy ENABLED"
+    Write-Ok "Policy ENABLED"
     Log "Policy enabled."
 }
 
 function Disable-Policy {
     if (Test-Path $RegPath) {
         Remove-ItemProperty -Path $RegPath -Name $ValueName -ErrorAction SilentlyContinue
-        Write-Host "[ OK ] Policy DISABLED (value removed)"
+        Write-Ok "Policy DISABLED (value removed)"
         Log "Policy disabled (value removed)."
     }
     else {
-        Write-Host "[ INFO ] Nothing to disable."
+        Write-Info "Nothing to disable."
         Log "Disable requested but path missing."
     }
 }
 
 function Toggle-Policy {
-    if (Test-Path $RegPath -and (Get-ItemProperty -Path $RegPath -Name $ValueName -ErrorAction SilentlyContinue)) {
+    if ((Get-PolicyState).Exists) {
         Disable-Policy
     }
     else {
@@ -178,21 +229,21 @@ function Toggle-Policy {
 }
 
 function Undo-Policy {
-    Write-Host "Reverting to initial state..."
+    Write-Host "  Reverting to initial state..." -ForegroundColor $Theme.Text
 
     if (-not $InitialExists) {
         if (Test-Path $RegPath) {
             Remove-ItemProperty -Path $RegPath -Name $ValueName -ErrorAction SilentlyContinue
             Log "Undo: removed value."
         }
-        Write-Host "[ OK ] Reverted to initial state (value did not exist)."
+        Write-Ok "Reverted to initial state (value did not exist)."
     }
     else {
         if (-not (Test-Path $RegPath)) {
             New-Item -Path $RegPath -Force | Out-Null
         }
         Set-ItemProperty -Path $RegPath -Name $ValueName -Value $InitialValue
-        Write-Host "[ OK ] Reverted to initial state (value restored)."
+        Write-Ok "Reverted to initial state (value restored)."
         Log "Undo: restored value to $InitialValue."
     }
 }
@@ -208,40 +259,51 @@ function Restart-AsAdmin {
 # ================================
 # Main Menu Loop
 # ================================
-do {
+function Write-MenuItem([string]$key, [string]$text, [string]$color = $Theme.Text) {
+    Write-Host "   [" -NoNewline -ForegroundColor $Theme.Muted
+    Write-Host $key -NoNewline -ForegroundColor $Theme.Accent
+    Write-Host "]  " -NoNewline -ForegroundColor $Theme.Muted
+    Write-Host $text -ForegroundColor $color
+}
+
+:menu do {
     Draw-Header
     Show-Status
 
-    Write-Host "Menu:"
-    Write-Host "  1) Enable policy"
-    Write-Host "  2) Disable policy"
-    Write-Host "  3) Toggle policy"
-    Write-Host "  4) Undo (restore initial state)"
-    Write-Host "  5) Restart as Administrator"
-    Write-Host "  6) Exit"
+    Write-Host ""
+    Write-MenuItem "1" "Enable policy"
+    Write-MenuItem "2" "Disable policy"
+    Write-MenuItem "3" "Toggle policy"
+    Write-MenuItem "4" "Undo (restore initial state)"
+    Write-MenuItem "5" "Restart as Administrator"
+    Write-Host ""
+    Write-MenuItem "0" "Exit" $Theme.Muted
     Write-Host ""
 
-    $choice = Read-Host "Select an option (1-6)"
+    Write-Host "  Select an option (0-5) " -NoNewline -ForegroundColor $Theme.Accent
+    $choice = Read-Host ">"
+    Write-Host ""
 
-    switch ($choice) {
+    switch ($choice.Trim()) {
         "1" { Enable-Policy }
         "2" { Disable-Policy }
         "3" { Toggle-Policy }
         "4" { Undo-Policy }
         "5" { Restart-AsAdmin }
-        "6" {
+        "0" {
             Log "Script exited by user."
-            break 2
+            break menu
         }
-        default { Write-Host "[ ERROR ] Invalid selection." }
+        default { Write-Err "Invalid selection." }
     }
 
     Write-Host ""
-    Read-Host "Press Enter to continue"
+    Write-Host "  Press Enter to continue" -NoNewline -ForegroundColor $Theme.Muted
+    Read-Host | Out-Null
 
 } while ($true)
 
 Write-Host ""
-Write-Host "Log file saved to:"
-Write-Host "  $LogFile"
+Write-Host "  Log file saved to:" -ForegroundColor $Theme.Muted
+Write-Host "  $LogFile" -ForegroundColor $Theme.Text
 Write-Host ""
