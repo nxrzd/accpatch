@@ -7,14 +7,14 @@
 
 ## Features
 - Checks if the script is running as Administrator and prompts for elevation if not.
-- Displays a dynamic ASCII banner and current policy status.
+- Displays a dynamic ASCII banner and, from the moment it opens, the live state of `AllowAllTrustedApps` alongside the state it had at launch.
 - Menu-driven interface for managing the Appx Trusted Apps policy:
   - Enable policy
   - Disable policy
   - Toggle policy
   - Undo (restore initial state)
   - Restart script as Administrator
-  - Exit
+  - Exit (option 0)
 - Logs all actions to a timestamped log file in the script's working directory.
 - Preserves the initial state so you can safely revert any changes.
 
