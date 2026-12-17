@@ -1,3 +1,5 @@
+> **Version 1.1.0.** See [CHANGELOG.md](CHANGELOG.md) for what changed.
+
 ## Overview
 **Adobe_Fixer** is a PowerShell utility designed to manage the **Appx Trusted Apps policy** on Windows systems. This policy allows trusted applications, including certain Creative Cloud components, to run without additional security prompts. The script provides an easy-to-use menu to enable, disable, toggle, or undo the policy, and it automatically requests administrative privileges if needed.
 

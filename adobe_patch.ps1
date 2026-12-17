@@ -23,7 +23,8 @@ if (-not (Test-Admin)) {
 # ================================
 # UI Setup
 # ================================
-$Host.UI.RawUI.WindowTitle = "Appx Trusted Apps Policy Helper (Admin)"
+$ScriptVersion = "1.1.0"   # keep in step with CHANGELOG.md
+$Host.UI.RawUI.WindowTitle = "Appx Trusted Apps Policy Helper v$ScriptVersion (Admin)"
 $Host.UI.RawUI.BackgroundColor = "Black"
 $Host.UI.RawUI.ForegroundColor = "Gray"
 Clear-Host
@@ -66,7 +67,7 @@ function Log($msg) {
     "$time - $msg" | Out-File -Append -FilePath $LogFile
 }
 
-Log "Script started (running as Administrator)."
+Log "Script v$ScriptVersion started (running as Administrator)."
 
 # ================================
 # Registry State Helper
@@ -155,7 +156,7 @@ function Draw-Header {
     Write-Host ""
 
     Write-Rule "="
-    Write-Centered "Appx Trusted Apps Policy Helper" "White"
+    Write-Centered "Appx Trusted Apps Policy Helper  v$ScriptVersion" "White"
     Write-Centered "A tool by Noah Richardson  |  GPL licensed" $Theme.Muted
     Write-Centered "https://github.com/nxrzd/accpatch" $Theme.Muted
     Write-Rule "="
